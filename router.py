@@ -8,6 +8,7 @@ from google import genai
 load_dotenv()
 
 _RESPONSE_CACHE = {}
+_GROQ_CHAT_MODELS = None
 
 COMPLEX_KEYWORDS = [
     "architecture", "code", "python", "debug", "algorithm", "analyze",
@@ -74,18 +75,43 @@ def _call_ollama(prompt: str, model_name: str) -> str:
     return response.message.content
 
 
-def _call_groq(prompt: str, model_override: str = "") -> str:
+def _pick_groq_model(client: Groq, eco: bool = False) -> str:
+    global _GROQ_CHAT_MODELS
+    if _GROQ_CHAT_MODELS is None:
+        try:
+            skip = ("whisper", "tts", "guard", "embed", "playai", "safeguard", "prompt-guard")
+            ids = [m.id for m in client.models.list().data if getattr(m, "id", None)]
+            _GROQ_CHAT_MODELS = [i for i in ids if not any(s in i.lower() for s in skip)]
+        except Exception:
+            _GROQ_CHAT_MODELS = []
+
+    available = _GROQ_CHAT_MODELS or []
+    prefs = (
+        ["llama-3.1-8b-instant", "8b", "mini", "gemma", "instant"]
+        if eco else
+        ["llama-3.3-70b-versatile", "llama-4", "70b", "qwen", "gpt-oss", "deepseek", "llama-3.1-8b-instant"]
+    )
+    for pref in prefs:
+        for m in available:
+            if pref in m.lower():
+                return m
+    if available:
+        return available[0]
+    return "llama-3.1-8b-instant"
+
+
+def _call_groq(prompt: str, eco: bool = False) -> tuple:
     api_key = _get_secret("GROQ_API_KEY")
     if not api_key:
         raise ValueError("GROQ_API_KEY missing")
-    model_name = model_override or _get_secret("GROQ_MODEL", "llama-3.3-70b-versatile")
     client = Groq(api_key=api_key, timeout=12.0)
+    model_name = _pick_groq_model(client, eco=eco)
     completion = client.chat.completions.create(
         model=model_name,
         messages=[{"role": "user", "content": prompt}],
         max_tokens=512,
     )
-    return completion.choices[0].message.content
+    return completion.choices[0].message.content, model_name
 
 
 def _call_gemini(prompt: str) -> str:
@@ -106,8 +132,8 @@ def _try_local_or_eco_cloud(prompt: str, local_model: str, label_prefix: str) ->
         return reply, f"Local Ollama ({local_model}){label_prefix}", 0.0, False
     except Exception:
         try:
-            reply = _call_groq(prompt, model_override="llama-3.1-8b-instant")
-            return reply, f"Groq Eco-Tier (Llama-3.1-8B){label_prefix}", 0.00003, True
+            reply, used_model = _call_groq(prompt, eco=True)
+            return reply, f"Groq Eco-Tier ({used_model}){label_prefix}", 0.00003, True
         except Exception as e_eco:
             fallback_msg = (
                 f"Edge Fallback Response: Local Ollama is not running on this cloud host "
@@ -181,9 +207,9 @@ def route_query(
         cloud_errors = []
         if not simulate_offline:
             try:
-                reply = _call_groq(prompt)
+                reply, used_model = _call_groq(prompt, eco=False)
                 mode = "CLOUD"
-                provider = "Groq Cloud (Llama-3.3-70B)"
+                provider = f"Groq Cloud ({used_model})"
                 route_reason = "Complex task routed to high-speed Cloud (Groq)"
                 actual_cost_usd = 0.00025
             except Exception as e_groq:
