@@ -1,0 +1,8 @@
+streamlit
+groq
+google-genai
+ollama
+python-dotenv
+fastapi
+uvicorn
+pandas
