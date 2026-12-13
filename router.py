@@ -75,30 +75,24 @@ def _call_ollama(prompt: str, model_name: str) -> str:
     return response.message.content
 
 
-def _pick_groq_model(client: Groq, eco: bool = False) -> str:
-    global _GROQ_CHAT_MODELS
-    if _GROQ_CHAT_MODELS is None:
+def _pick_groq_model(client, *args, **kwargs):
+    vals = list(args) + list(kwargs.values())
+    eco = any((v is True) or (isinstance(v, str) and any(k in v.lower() for k in ("eco", "small", "fast", "lite"))) for v in vals)
+    cache = getattr(_pick_groq_model, "_cache", None)
+    if cache is None:
         try:
-            skip = ("whisper", "tts", "guard", "embed", "playai", "safeguard", "prompt-guard")
-            ids = [m.id for m in client.models.list().data if getattr(m, "id", None)]
-            _GROQ_CHAT_MODELS = [i for i in ids if not any(s in i.lower() for s in skip)]
+            skip = ("whisper", "tts", "guard", "embed", "allam", "playai", "compound", "orpheus", "safeguard")
+            ids = [m.id for m in client.models.list().data]
+            cache = [i for i in ids if not any(s in i.lower() for s in skip)]
         except Exception:
-            _GROQ_CHAT_MODELS = []
-
-    available = _GROQ_CHAT_MODELS or []
-    prefs = (
-        ["llama-3.1-8b-instant", "8b", "mini", "gemma", "instant"]
-        if eco else
-        ["llama-3.3-70b-versatile", "llama-4", "70b", "qwen", "gpt-oss", "deepseek", "llama-3.1-8b-instant"]
-    )
-    for pref in prefs:
-        for m in available:
-            if pref in m.lower():
+            cache = []
+        _pick_groq_model._cache = cache
+    prefs = ["llama-3.1-8b-instant", "llama3-8b", "gemma2-9b"] if eco else ["llama-3.3-70b-versatile", "llama-3.1-70b", "llama-3.1-8b-instant"]
+    for p in prefs:
+        for m in cache:
+            if p in m.lower():
                 return m
-    if available:
-        return available[0]
-    return "llama-3.1-8b-instant"
-
+    return cache[0] if cache else ("llama-3.1-8b-instant" if eco else "llama-3.3-70b-versatile")
 
 def _call_groq(prompt: str, eco: bool = False) -> tuple:
     api_key = _get_secret("GROQ_API_KEY")
