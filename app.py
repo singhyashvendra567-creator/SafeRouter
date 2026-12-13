@@ -139,6 +139,7 @@ with col_chat:
             })
         else:
             if guard_res["action"] == "REDACTED":
+                
                 st.session_state.stats["redacted"] += 1
 
             with st.spinner("Routing through SafeRouter..."):
