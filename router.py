@@ -1,9 +1,12 @@
-import os
+﻿import os
 import time
 from dotenv import load_dotenv
 import ollama
 from groq import Groq
-from google import genai
+try:
+    from google import genai
+except Exception:
+    genai = None
 
 load_dotenv()
 
@@ -247,3 +250,4 @@ def route_query(
         "actual_cost_usd": actual_cost_usd,
         "saved_usd": saved_usd,
     }
+
